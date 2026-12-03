@@ -15,14 +15,35 @@ MAPA_ESTADOS = {
     2: "Fallo Crítico",
 }
 
+EXCLUIDOS = (
+    "whisper",
+    "guard",
+    "tts",
+    "playai",
+    "orpheus",
+    "embed",
+    "moderation",
+    "safety",
+)
+
 
 @st.cache_resource
 def cargar_modelo():
     return joblib.load("modelo_mantenimiento.pkl")
 
 
-def seleccionar_modelo_groq(client: Groq) -> str:
-    return "llama-3.3-70b-versatile"
+def obtener_modelos_chat(client: Groq) -> list[str]:
+    modelos = client.models.list().data
+    candidatos = [
+        m.id
+        for m in modelos
+        if not any(palabra in m.id.lower() for palabra in EXCLUIDOS)
+    ]
+    preferidos = [m for m in candidatos if "llama" in m.lower() or "qwen" in m.lower() or "gemma" in m.lower()]
+    ordenados = preferidos + [m for m in candidatos if m not in preferidos]
+    if not ordenados:
+        raise RuntimeError("No se encontraron modelos de chat disponibles en Groq.")
+    return ordenados
 
 
 def generar_dictamen_o_orden(
@@ -36,7 +57,7 @@ def generar_dictamen_o_orden(
             raise ValueError("GROQ_API_KEY no configurada.")
 
         client = Groq(api_key=api_key)
-        modelo_id = seleccionar_modelo_groq(client)
+        modelos_disponibles = obtener_modelos_chat(client)
 
         if estado == 0:
             instruccion_estado = (
@@ -73,16 +94,25 @@ def generar_dictamen_o_orden(
             f"presión={lecturas['presion_psi']} PSI."
         )
 
-        respuesta = client.chat.completions.create(
-            model=modelo_id,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=0.2,
-        )
-        contenido = respuesta.choices[0].message.content
-        return contenido, None
+        ultimo_error = None
+        for modelo_id in modelos_disponibles[:5]:
+            try:
+                respuesta = client.chat.completions.create(
+                    model=modelo_id,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    temperature=0.2,
+                )
+                contenido = respuesta.choices[0].message.content
+                if contenido:
+                    return contenido, None
+            except Exception as exc:
+                ultimo_error = exc
+                continue
+
+        raise RuntimeError(f"Ningún modelo respondió correctamente. Último error: {ultimo_error}")
 
     except Exception as exc:
         aviso = (
