@@ -22,19 +22,7 @@ def cargar_modelo():
 
 
 def seleccionar_modelo_groq(client: Groq) -> str:
-    modelos_activos = [
-        m.id
-        for m in client.models.list().data
-        if not any(
-            excluido in m.id.lower()
-            for excluido in ["whisper", "guard", "tts", "playai", "embed"]
-        )
-    ]
-    if not modelos_activos:
-        raise RuntimeError("No se encontraron modelos de chat activos en Groq.")
-    return next(
-        (m for m in modelos_activos if "llama" in m.lower()), modelos_activos[0]
-    )
+    return "llama-3.3-70b-versatile"
 
 
 def generar_dictamen_o_orden(
